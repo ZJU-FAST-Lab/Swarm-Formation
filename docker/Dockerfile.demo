@@ -1,0 +1,39 @@
+# Headless demo image for Swarm-Formation (ICRA 2022, "Distributed Swarm
+# Trajectory Optimization for Formation Flight in Dense Environments").
+#
+# Seven simulated drones fly the repository's regular-hexagon scenario through a
+# random forest without rviz; docker/demo/formation_monitor.py triggers the flight
+# and reports success, the formation similarity error e_sim and the Sim(3)
+# position error e_dist of the paper's Table I.
+#
+# Build (from the repository root):
+#   docker build -f docker/Dockerfile.demo -t swarm-formation:demo .
+# Run the default trial (repository map, seed 1; CPU only, about 2 minutes):
+#   docker run --rm swarm-formation:demo
+# A small benchmark over three obstacle densities and several seeds:
+#   docker run --rm -e DEMO_DENSITIES="sparse:30:10 medium:60:20 dense:90:30" \
+#     -e DEMO_SEEDS="1 2 3" swarm-formation:demo
+# Other options: DEMO_MAX_VEL (default 1.5 m/s, the paper's Table I used 0.5),
+# DEMO_TIMEOUT (s), DEMO_OUT_DIR (per-trial JSON and launch logs).
+# The upstream Dockerfile (roscore + interactive rviz workflow) is left unchanged.
+FROM osrf/ros:noetic-desktop-full
+
+ARG MAKE_JOBS=3
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       libarmadillo-dev python3-scipy python3-numpy \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /ws
+COPY src /ws/src
+# src/CMakeLists.txt is a symlink to ROS Melodic's toplevel.cmake; let catkin recreate it.
+RUN rm -f /ws/src/CMakeLists.txt \
+    && . /opt/ros/noetic/setup.sh \
+    && catkin_make -DCMAKE_BUILD_TYPE=Release -j"${MAKE_JOBS}" -l"${MAKE_JOBS}"
+
+COPY docker/demo /ws/docker/demo
+RUN useradd -m -u 1000 swarm && chmod +x /ws/docker/demo/run_demo.bash
+USER swarm
+ENV WS_DIR=/ws
+CMD ["/ws/docker/demo/run_demo.bash"]
